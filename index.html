@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>러시안 룰렛 (턴 기반)</title>
+    <style>
+        /* 기본 스타일 */
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #1a1a1a;
+            color: #e0e0e0;
+            font-family: 'Arial', sans-serif;
+            transition: background-color 0.5s;
+        }
+
+        .game-container {
+            background: #2c2c2c;
+            border: 8px solid #444;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.7);
+            text-align: center;
+            width: 90%;
+            max-width: 400px;
+            position: relative;
+        }
+
+        h1 {
+            color: #ff4757;
+            margin-bottom: 20px;
+            font-size: 2em;
+            text-shadow: 0 0 5px #ff4757;
+        }
+
+        /* 플레이어 설정 */
+        .player-setup {
+            margin-bottom: 20px;
+            font-size: 1.1em;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+        }
+        .player-setup label {
+            font-weight: bold;
+        }
+        .player-input {
+            width: 50px;
+            padding: 5px;
+            border-radius: 5px;
+            border: 1px solid #555;
+            background: #1a1a1a;
+            color: #e0e0e0;
+            text-align: center;
+            -moz-appearance: textfield; /* Firefox에서 화살표 숨기기 */
+        }
+        .player-input::-webkit-outer-spin-button,
+        .player-input::-webkit-inner-spin-button {
+            -webkit-appearance: none; /* Chrome, Safari에서 화살표 숨기기 */
+            margin: 0;
+        }
+
+        /* 챔버 및 플레이어 시각화 컨테이너 */
+        .chamber-display {
+            display: flex;
+            justify-content: center;
+            margin: 30px 0;
+            position: relative;
+            width: 320px;
+            height: 320px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        /* 플레이어 링 (테이블) */
+        .player-ring {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 300px; /* 챔버보다 크게 설정하여 주변에 배치 */
+            height: 300px;
+            border-radius: 50%;
+            z-index: 5;
+        }
+        
+        .player-icon {
+            position: absolute;
+            width: 45px;
+            height: 45px;
+            border-radius: 50%;
+            color: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            font-size: 0.9em;
+            border: 3px solid transparent;
+            box-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
+            transition: all 0.2s ease-in-out, border-color 0.2s;
+            cursor: default;
+        }
+
+        .player-icon.current {
+            border: 3px solid #ffeb3b; /* 현재 플레이어 하이라이트 */
+            transform: scale(1.1);
+            box-shadow: 0 0 15px #ffeb3b;
+        }
+
+        /* 챔버 링 */
+        .chamber-ring {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            /* 챔버 중앙 위치를 유지하는 초기 변환 */
+            transform: translate(-50%, -50%);
+            width: 250px;
+            height: 250px;
+            border-radius: 50%;
+            background: #333;
+            border: 10px solid #555;
+            box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.8), 0 0 5px rgba(255, 255, 255, 0.1);
+            /* transform 속성이 JS에 의해 변경될 수 있도록, CSS 트랜지션 유지 */
+            transition: transform 0.5s ease-out; 
+            z-index: 10;
+        }
+
+        .chamber-hole {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            background: #111;
+            border-radius: 50%;
+            border: 2px solid #555;
+            transform-origin: 125px 125px; /* 중앙에서 회전 */
+            transition: background-color 0.5s;
+            box-shadow: inset 0 0 5px rgba(0, 0, 0, 0.9);
+        }
+
+        /* 6개의 챔버 위치 설정 */
+        .chamber-hole:nth-child(1) { transform: rotate(0deg) translate(110px); }
+        .chamber-hole:nth-child(2) { transform: rotate(60deg) translate(110px); }
+        .chamber-hole:nth-child(3) { transform: rotate(120deg) translate(110px); }
+        .chamber-hole:nth-child(4) { transform: rotate(180deg) translate(110px); }
+        .chamber-hole:nth-child(5) { transform: rotate(240deg) translate(110px); }
+        .chamber-hole:nth-child(6) { transform: rotate(300deg) translate(110px); }
+
+        /* 총알이 장전된 챔버 스타일 */
+        .chamber-hole.has-bullet {
+            background-color: #ff4757;
+            box-shadow: inset 0 0 8px rgba(255, 255, 255, 0.5), 0 0 10px #ff4757;
+        }
+
+        /* 현재 챔버 포인터 (챔버 위에 위치) */
+        .current-indicator {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -150%);
+            width: 0;
+            height: 0;
+            border-left: 10px solid transparent;
+            border-right: 10px solid transparent;
+            border-bottom: 15px solid #ffeb3b; /* UI 일관성 유지 */
+            z-index: 15; /* 챔버 링보다 위에 */
+        }
+
+        /* 메시지 영역 */
+        #message {
+            margin-top: 20px;
+            font-size: 1.2em;
+            min-height: 25px;
+            font-weight: bold;
+        }
+        
+        /* 버튼 스타일 */
+        .button-group {
+            margin-top: 30px;
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+        }
+
+        button {
+            padding: 12px 25px;
+            font-size: 1.1em;
+            font-weight: bold;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            box-shadow: 0 4px #000;
+            text-transform: uppercase;
+        }
+
+        button:active {
+            box-shadow: 0 0 #000;
+            transform: translateY(4px);
+        }
+
+        #spinButton {
+            background-color: #3498db;
+            color: white;
+            border-bottom: 4px solid #2980b9;
+        }
+
+        #spinButton:hover {
+            background-color: #2980b9;
+        }
+
+        #triggerButton {
+            background-color: #e74c3c;
+            color: white;
+            border-bottom: 4px solid #c0392b;
+        }
+
+        #triggerButton:hover {
+            background-color: #c0392b;
+        }
+        
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        /* 통계 영역 */
+        .stats {
+            margin-top: 25px;
+            border-top: 1px solid #444;
+            padding-top: 15px;
+            display: flex;
+            justify-content: space-around;
+            font-size: 0.9em;
+        }
+
+        .stat-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .stat-value {
+            font-size: 1.5em;
+            font-weight: bold;
+            margin-top: 5px;
+        }
+
+        .stat-value.safe { color: #4CAF50; }
+        .stat-value.dead { color: #ff4757; }
+
+        /* 스핀 애니메이션 (CSS Only for visual flair) */
+        @keyframes spin {
+            /* 회전하는 동안 중앙 유지를 위해 translate(-50%, -50%)를 포함 */
+            from { transform: translate(-50%, -50%) rotate(0deg); }
+            to { transform: translate(-50%, -50%) rotate(720deg); }
+        }
+
+        .chamber-ring.spinning {
+            /* 애니메이션이 끝난 후에도 최종 상태(forwards)를 유지하면서 중앙에 있도록 설정 */
+            animation: spin 1s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+        }
+        
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <h1>러시안 룰렛 시뮬레이션</h1>
+
+        <!-- Player Setup -->
+        <div class="player-setup">
+            <label for="playerCount">인원수 선택 (1-6명):</label>
+            <input type="number" id="playerCount" value="2" min="1" max="6" class="player-input">
+        </div>
+        
+        <div class="chamber-display">
+            <!-- 플레이어 링 -->
+            <div class="player-ring" id="playerRing">
+                <!-- Players will be inserted here by JS -->
+            </div>
+            
+            <div class="current-indicator" id="currentIndicator"></div>
+            <div class="chamber-ring" id="chamberRing">
+                <!-- 6개의 챔버 구멍 -->
+                <div class="chamber-hole"></div>
+                <div class="chamber-hole"></div>
+                <div class="chamber-hole"></div>
+                <div class="chamber-hole"></div>
+                <div class="chamber-hole"></div>
+                <div class="chamber-hole"></div>
+            </div>
+        </div>
+
+        <div id="message">인원수를 설정하고 '약실 돌리기'로 시작하세요.</div>
+
+        <div class="button-group">
+            <button id="spinButton">약실 돌리기</button>
+            <button id="triggerButton" disabled>방아쇠 당기기</button>
+        </div>
+
+        <div class="stats">
+            <div class="stat-item">
+                <span>안전 (클릭)</span>
+                <span id="safeCount" class="stat-value safe">0</span>
+            </div>
+            <div class="stat-item">
+                <span>사망 (뱅)</span>
+                <span id="deadCount" class="stat-value dead">0</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Game state variables
+        const CHAMBERS = 6;
+        let bulletPosition = -1; // 1-based index of the chamber with the bullet
+        let currentChamber = -1; // 1-based index of the current chamber to fire
+        let isGameOver = true;
+        
+        let numPlayers = 2; // Default 2 players
+        let currentPlayerIndex = 0; // 0-based index (0 to numPlayers - 1)
+        let playerColors = ['#e74c3c', '#2ecc71', '#3498db', '#9b59b6', '#f1c40f', '#e67e22']; // Colors for up to 6 players
+        
+        let safeClicks = 0;
+        let deadCount = 0;
+
+        // DOM element caching
+        const chamberRing = document.getElementById('chamberRing');
+        const chamberHoles = chamberRing.querySelectorAll('.chamber-hole');
+        const spinButton = document.getElementById('spinButton');
+        const triggerButton = document.getElementById('triggerButton');
+        const messageDisplay = document.getElementById('message');
+        const safeCountDisplay = document.getElementById('safeCount');
+        const deadCountDisplay = document.getElementById('deadCount');
+        const playerInput = document.getElementById('playerCount');
+        const playerRing = document.getElementById('playerRing');
+
+        // ==== Utility Functions ====
+        
+        /**
+         * Updates the visual representation of the chamber ring and the current chamber.
+         */
+        function updateChamberUI() {
+            chamberHoles.forEach((hole, index) => {
+                const chamberIndex = index + 1; // 1-based index
+                
+                // Show bullet only when the game is over and the bullet position is known
+                hole.classList.remove('has-bullet');
+                // 게임 오버 상태이거나, 총알 위치가 알려진 경우에만 총알을 시각적으로 표시
+                if (isGameOver && chamberIndex === bulletPosition) {
+                    hole.classList.add('has-bullet');
+                }
+            });
+
+            // Calculate rotation to place the currentChamber at the top (0deg)
+            const rotationPerChamber = 360 / CHAMBERS;
+            const rotation = -(currentChamber - 1) * rotationPerChamber;
+            
+            // Apply the rotation, ensuring it stays centered using the existing translation
+            chamberRing.style.transform = `translate(-50%, -50%) rotate(${rotation}deg)`;
+        }
+        
+        /**
+         * Displays a message to the user.
+         * @param {string} text The message text.
+         * @param {string} color The text color (default: '#e0e0e0').
+         */
+        function displayMessage(text, color = '#e0e0e0') {
+            messageDisplay.textContent = text;
+            messageDisplay.style.color = color;
+        }
+
+        /**
+         * Updates the safe click and dead counts.
+         */
+        function updateStats() {
+            safeCountDisplay.textContent = safeClicks;
+            deadCountDisplay.textContent = deadCount;
+        }
+
+        /**
+         * Renders player icons around the circular table based on numPlayers.
+         */
+        function renderPlayers() {
+            playerRing.innerHTML = ''; // Clear previous players
+            
+            const radius = 150; // Half the player-ring size (300px)
+            const playerSize = 45; // Size of the player icon
+            
+            for (let i = 0; i < numPlayers; i++) {
+                // Calculate position on the circle, starting from the top (12 o'clock = -90deg)
+                const angle = (360 / numPlayers) * i - 90;
+                const radians = angle * (Math.PI / 180);
+
+                const x = radius + radius * Math.cos(radians);
+                const y = radius + radius * Math.sin(radians);
+
+                const playerIcon = document.createElement('div');
+                playerIcon.className = 'player-icon';
+                playerIcon.id = `player-${i}`;
+                playerIcon.textContent = `P${i + 1}`;
+                playerIcon.style.backgroundColor = playerColors[i % playerColors.length];
+                playerIcon.style.left = `${x - playerSize / 2}px`;
+                playerIcon.style.top = `${y - playerSize / 2}px`;
+
+                playerRing.appendChild(playerIcon);
+            }
+            highlightCurrentPlayer();
+        }
+
+        /**
+         * Highlights the current player in the UI.
+         */
+        function highlightCurrentPlayer() {
+            document.querySelectorAll('.player-icon').forEach(icon => {
+                icon.classList.remove('current');
+            });
+            const currentIcon = document.getElementById(`player-${currentPlayerIndex}`);
+            if (currentIcon) {
+                currentIcon.classList.add('current');
+            }
+        }
+
+
+        // ==== Game Logic Functions ====
+
+        /**
+         * Initializes the game: loads a bullet and spins the chamber. (Game Reset)
+         */
+        function initGame() {
+            // 1. Validate and set player count
+            const inputVal = parseInt(playerInput.value, 10);
+            if (isNaN(inputVal) || inputVal < 1 || inputVal > CHAMBERS) {
+                displayMessage(`인원수는 1명에서 ${CHAMBERS}명 사이여야 합니다.`, '#ff4757');
+                return;
+            }
+            numPlayers = inputVal;
+            
+            // 2. Reset stats and UI
+            safeClicks = 0; // 안전 횟수 리셋
+            deadCount = 0; // 사망 횟수 리셋
+            updateStats(); // 통계 UI 업데이트
+            
+            // NOTE: currentPlayerIndex를 초기화하지 않음으로써, 게임 재시작 시 순서가 유지됩니다.
+            renderPlayers(); // Re-render and highlight current player
+
+            // 3. Chamber Logic
+            bulletPosition = Math.floor(Math.random() * CHAMBERS) + 1;
+            currentChamber = Math.floor(Math.random() * CHAMBERS) + 1;
+            isGameOver = false;
+
+            // UI initialization for spinning
+            chamberRing.classList.add('spinning'); 
+            triggerButton.disabled = true;
+            spinButton.disabled = true;
+            spinButton.textContent = '약실 돌리기'; 
+            chamberHoles.forEach(hole => hole.classList.remove('has-bullet')); 
+
+            // After animation, prepare for next turn
+            setTimeout(() => {
+                chamberRing.classList.remove('spinning');
+                triggerButton.disabled = false;
+                spinButton.disabled = false;
+                displayMessage(`P${currentPlayerIndex + 1} 턴입니다. 방아쇠를 당기세요. (챔버 ${currentChamber}/${CHAMBERS})`, '#3498db');
+                updateChamberUI(); 
+            }, 1000); // Simulate 1 second spin
+        }
+
+        /**
+         * Pulls the trigger and checks the current chamber.
+         */
+        function pullTrigger() {
+            if (isGameOver) {
+                displayMessage("게임을 다시 시작하려면 '새 게임 (약실 돌리기)'를 누르세요.", '#e74c3c');
+                return;
+            }
+
+            // Disable buttons during action
+            triggerButton.disabled = true;
+            spinButton.disabled = true;
+            
+            // Check if the current chamber has the bullet
+            if (currentChamber === bulletPosition) {
+                // BANG!
+                isGameOver = true;
+                deadCount++;
+                const hitPlayer = currentPlayerIndex + 1;
+                // 메시지 개선: 총알이 걸린 챔버의 위치를 명확히 표시
+                displayMessage(`💥 뱅! P${hitPlayer}가 걸렸습니다. (총알 위치: 챔버 ${bulletPosition}). 게임 오버.`, '#ff4757'); 
+                
+                updateChamberUI(); // Final update to show bullet location
+                
+                // Set game over state
+                triggerButton.disabled = true;
+                spinButton.disabled = false;
+                spinButton.textContent = '새 게임 (약실 돌리기)'; // 리셋 버튼 역할임을 명확히 표시
+            } else {
+                // Click (Safe)
+                safeClicks++;
+                displayMessage("클릭! 안전합니다. 다음 차례입니다.", '#4CAF50');
+                
+                // Advance turn AND chamber
+                currentPlayerIndex = (currentPlayerIndex + 1) % numPlayers; // 플레이어 턴 이동
+                currentChamber = (currentChamber % CHAMBERS) + 1; // 챔버 이동
+
+                // Short delay for the next turn preparation
+                setTimeout(() => {
+                    displayMessage(`P${currentPlayerIndex + 1} 턴입니다. 방아쇠를 당기세요. (챔버 ${currentChamber}/${CHAMBERS})`, '#e0e0e0');
+                    triggerButton.disabled = false;
+                    spinButton.disabled = false;
+                    updateChamberUI();
+                    highlightCurrentPlayer(); // 다음 플레이어 하이라이트
+                }, 500);
+            }
+            
+            updateStats();
+        }
+
+        // ==== Event Listeners ====
+        spinButton.addEventListener('click', initGame);
+        triggerButton.addEventListener('click', pullTrigger);
+        playerInput.addEventListener('change', () => {
+             // 인원수 변경 시 플레이어 링 미리 보기 업데이트
+             const inputVal = parseInt(playerInput.value, 10);
+             if (!isNaN(inputVal) && inputVal >= 1 && inputVal <= CHAMBERS) {
+                 numPlayers = inputVal;
+                 // 인원수 변경 시에는 현재 플레이어 인덱스를 유지하거나, 인원수를 벗어나면 0으로 리셋
+                 if (currentPlayerIndex >= numPlayers) {
+                    currentPlayerIndex = 0;
+                 }
+                 renderPlayers();
+             }
+        });
+
+        // Initial setup
+        renderPlayers(); // Render initial players (default 2)
+        
+    </script>
+
+</body>
+</html>
